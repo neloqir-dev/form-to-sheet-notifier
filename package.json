@@ -1,0 +1,10 @@
+{
+  "name": "form-to-sheet-notifier",
+  "version": "1.0.0",
+  "private": true,
+  "description": "予約・問い合わせフォームの内容をスプレッドシートに記録し、通知と自動返信を行う",
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "license": "MIT"
+}
