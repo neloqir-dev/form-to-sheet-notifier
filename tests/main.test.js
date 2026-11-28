@@ -73,6 +73,7 @@ function createEnvironment(options = {}) {
       },
     },
     MailApp: { sendEmail: (mail) => { mails.push(mail); } },
+    Logger: { log: () => {} },
     Session: { getEffectiveUser: () => ({ getEmail: () => "owner@example.com" }) },
     ScriptApp: {
       getProjectTriggers: () => [],
@@ -232,4 +233,19 @@ test("Googleフォームからの送信も、同じ流れで受け付ける", ()
   });
   assert.equal(env.sheets["受付一覧"][1][0], "Q-20261130-001");
   assert.equal(env.mails[0].to, "hanako@example.com");
+});
+
+test("動作確認用の関数: 外部に公開しなくても、1件を受け付けて流れを確かめられる", () => {
+  const env = createEnvironment({ properties: { SLACK_WEBHOOK_URL: "https://hooks.slack.example/x" } });
+  env.context.setup();
+  const first = env.context.testSubmission();
+  assert.equal(first.status, "accepted");
+  assert.equal(env.sheets["受付一覧"][1][3], "動作確認 太郎");
+  assert.equal(env.mails[0].to, "owner@example.com"); // 確認メールは実行した本人に届く
+  assert.equal(env.posts.length, 1);
+
+  // 続けて実行しても、空いている別の時間で受け付けられる
+  const second = env.context.testSubmission();
+  assert.equal(second.status, "accepted");
+  assert.notEqual(env.sheets["受付一覧"][2][7], env.sheets["受付一覧"][1][7]);
 });

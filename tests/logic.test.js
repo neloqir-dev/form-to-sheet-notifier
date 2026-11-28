@@ -224,7 +224,7 @@ test("デモ画面で使うコピー(docs/logic.js)が、元のファイルと�
 test("Apps Script のファイルが、文法として正しい", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "gas", "main.js"), "utf8");
   assert.doesNotThrow(() => new vm.Script(source)); // 実行はせず、文法だけを確かめる
-  for (const name of ["setup", "doPost", "doGet", "onFormSubmit", "sendDailyReminder"]) {
+  for (const name of ["setup", "doPost", "doGet", "onFormSubmit", "sendDailyReminder", "testSubmission"]) {
     assert.ok(source.includes("function " + name + "("), name + " が定義されている");
   }
 });

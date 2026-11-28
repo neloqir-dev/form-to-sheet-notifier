@@ -65,6 +65,29 @@ function onFormSubmit(e) {
   });
 }
 
+/**
+ * 動作確認用。エディタの上部でこの関数を選んで「実行」を押すと、架空の予約を1件受け付ける。
+ * 送信先を外部に公開しなくても、記録・通知・確認メールまでの流れを確かめられる。
+ * 確認メールは、実行した本人のアドレスに届く。
+ */
+function testSubmission() {
+  var slots = FormLogic.timeSlots(settings_());
+  var result = null;
+  for (var offset = 2; offset < 9 && !(result && result.status === "accepted"); offset++) {
+    var day = Utilities.formatDate(new Date(new Date().getTime() + offset * 24 * 60 * 60 * 1000), TIMEZONE, "yyyy-MM-dd");
+    for (var i = 0; i < slots.length; i++) {
+      result = handleSubmission_({
+        type: "予約", name: "動作確認 太郎", email: Session.getEffectiveUser().getEmail(),
+        phone: "090-0000-0000", date: day, time: slots[i], party: "2", message: "動作確認の予約です"
+      });
+      // 定休日なら次の日へ。満席・二重送信なら次の時間へ
+      if (result.status === "accepted" || result.status === "invalid") break;
+    }
+  }
+  Logger.log(JSON.stringify(result));
+  return result;
+}
+
 function handleSubmission_(raw) {
   // 同時に2件届いても、受付番号や満席の判定が食い違わないよう、1件ずつ順番に処理する
   var lock = LockService.getScriptLock();

@@ -2,3 +2,5 @@ node_modules/
 .DS_Store
 .clasp.json
 .clasprc.json
+# 本物の送信先を入れた、手元の確認用の画面
+local-test/
