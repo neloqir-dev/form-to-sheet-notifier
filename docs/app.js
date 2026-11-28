@@ -161,6 +161,7 @@
     renderReminder(now.today);
     showOutcome(result);
     accepted(result.receipt);
+    document.dispatchEvent(new CustomEvent("form:accepted", { detail: { receipt: result.receipt, type: result.input.type } }));
   }
 
   function submitReal(raw) {

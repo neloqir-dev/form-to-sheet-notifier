@@ -1,0 +1,100 @@
+/* 見た目の題材:お店の受付カウンター。切り取り線の入った受付票と、順番に灯る案内 */
+:root {
+  --bg: #e6f4f1;
+  --surface: #ffffff;
+  --ink: #0b3c49;
+  --muted: #4c6f79;
+  --line: #bfdcd7;
+  --accent: #0b3c49;
+  --accent-soft: #d3ebe7;
+  --call: #ff7a00;
+  --up: #c2410c;
+  --warn-bg: #ffe8d1;
+  --warn-ink: #8a3b00;
+  color-scheme: light;
+}
+
+body { font-family: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif; }
+h1, h2, .ticket-title, .ticket-number { font-family: "Kiwi Maru", "Hiragino Mincho ProN", serif; font-weight: 500; }
+
+.counter-head { background: var(--ink); color: #fff; padding: 26px 0 30px; border-radius: 0 0 32px 32px; }
+.counter-head h1 { margin: 0; font-size: 1.6rem; letter-spacing: 0.04em; }
+.counter-head .updated { margin: 6px 0 0; color: #a9d2cb; font-size: 0.85rem; }
+
+main.wrap { padding-top: 18px; }
+.banner { background: #fff; border: 2px dashed var(--call); border-radius: 14px; color: var(--ink); }
+
+.panel { border-radius: 18px; border: 0; }
+.panel h2 { font-size: 1.15rem; }
+.field input[type="text"], .field input[type="email"], .field input[type="tel"],
+.field input[type="date"], .field input[type="number"], .field select, .field textarea {
+  border: 2px solid var(--line); border-radius: 12px; background: #f7fcfb;
+}
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline-color: var(--call); border-color: var(--ink); }
+.radios label { border: 2px solid var(--line); border-radius: 12px; }
+.radios label:has(input:checked) { border-color: var(--ink); background: var(--ink); color: #fff; }
+.radios input { accent-color: var(--call); }
+.submit { background: var(--call); color: #fff; border-radius: 12px; box-shadow: 0 4px 0 #b85600; }
+.submit:active { transform: translateY(3px); box-shadow: 0 1px 0 #b85600; }
+.chip { border-radius: 12px; border: 2px solid var(--line); }
+.notice-ok { background: var(--accent-soft); color: var(--ink); }
+
+/* 受付票:左右に切り欠き、上に切り取り線 */
+.ticket {
+  position: relative;
+  margin-top: 16px;
+  padding: 18px 20px 16px;
+  background: #fffaf2;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  text-align: center;
+  -webkit-mask: radial-gradient(circle 10px at 0 46px, transparent 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle 10px at 100% 46px, transparent 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle 10px at 0 46px, transparent 98%, #000) left / 51% 100% no-repeat,
+                radial-gradient(circle 10px at 100% 46px, transparent 98%, #000) right / 51% 100% no-repeat;
+}
+.ticket.is-in { animation: print 0.45s ease-out; }
+@keyframes print { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: none; } }
+.ticket-title { margin: 0 0 10px; padding-bottom: 10px; font-size: 0.95rem; letter-spacing: 0.5em; border-bottom: 2px dashed var(--ink); }
+.ticket-number { margin: 0; font-size: 1.7rem; letter-spacing: 0.04em; color: var(--call); font-variant-numeric: tabular-nums; }
+.ticket-note { margin: 4px 0 0; font-size: 0.85rem; color: var(--muted); }
+
+/* 流れの案内:順番に灯る */
+.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: flow; font-size: 0.85rem; }
+.flow li {
+  counter-increment: flow;
+  position: relative;
+  text-align: center;
+  padding: 34px 4px 0;
+  color: var(--muted);
+}
+.flow li::before {
+  content: counter(flow);
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 28px; height: 28px; line-height: 28px;
+  border-radius: 50%;
+  background: #fff; border: 2px solid var(--line);
+  font-weight: 700;
+  z-index: 1;
+}
+.flow li::after { content: ""; position: absolute; top: 14px; left: -50%; width: 100%; height: 3px; background: var(--line); }
+.flow li:first-child::after { display: none; }
+.flow li.is-active { color: var(--ink); font-weight: 700; }
+.flow li.is-active::before { background: var(--call); border-color: var(--call); color: #fff; box-shadow: 0 0 0 5px rgba(255, 122, 0, 0.25); }
+.flow li.is-active::after, .flow li.is-done::after { background: var(--ink); }
+.flow li.is-done { color: var(--ink); }
+.flow li.is-done::before { content: "✓"; background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.results .panel { transition: opacity 0.3s ease, box-shadow 0.3s ease; }
+.results .panel.is-waiting { opacity: 0.35; }
+.results .panel.is-live { box-shadow: 0 0 0 3px var(--call); }
+.step { background: var(--ink); }
+.message-box { border-radius: 12px; border: 0; background: var(--accent-soft); }
+tr.is-new td { background: #ffe8d1; }
+.table-wrap { border-radius: 12px; }
+.site-footer { border-top-color: var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket.is-in { animation: none; }
+  .results .panel { transition: none; }
+}

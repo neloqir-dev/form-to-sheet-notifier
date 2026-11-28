@@ -6,10 +6,14 @@
   <title>予約・問い合わせの自動化</title>
   <meta name="description" content="予約・問い合わせフォームの内容をスプレッドシートに記録し、通知と自動返信を行う仕組みのデモです。">
   <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kiwi+Maru:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-  <header class="site-header">
+  <header class="counter-head">
     <div class="wrap">
       <h1>予約・問い合わせの自動化</h1>
       <p class="updated">フォーム → スプレッドシート → 通知・自動返信</p>
@@ -93,9 +97,21 @@
           </div>
           <p class="notice" id="notice" role="status" hidden></p>
         </form>
+
+        <div class="ticket" id="ticket" hidden>
+          <p class="ticket-title">受付票</p>
+          <p class="ticket-number" id="ticket-number"></p>
+          <p class="ticket-note" id="ticket-note"></p>
+        </div>
       </section>
 
       <div class="results" id="results" hidden>
+        <ol class="flow" id="flow" aria-label="送信したあとの流れ">
+          <li data-panel="sheet-title">記録</li>
+          <li data-panel="notify-title">通知</li>
+          <li data-panel="reply-title">返信</li>
+          <li data-panel="reminder-title">毎朝のまとめ</li>
+        </ol>
         <section class="panel" aria-labelledby="sheet-title">
           <h2 id="sheet-title"><span class="step">1</span>スプレッドシートに記録される</h2>
           <p class="hint">受付番号を付けて、1行ずつ追加します。色の付いた行が、いま追加された分です。</p>
@@ -140,5 +156,6 @@
   <script src="config.js"></script>
   <script src="logic.js"></script>
   <script src="app.js"></script>
+  <script src="demo.js"></script>
 </body>
 </html>
