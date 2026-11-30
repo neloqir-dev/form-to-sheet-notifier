@@ -41,7 +41,7 @@
   function isClosed(date) { return settings.closedWeekdays.indexOf(Logic.weekday(date)) !== -1; }
   function openDays(count) {
     var days = [];
-    for (var i = 0; days.length < count && i < 60; i++) {
+    for (var i = 1; days.length < count && i < 60; i++) { // 明日から(今日は、過ぎた時刻があるため)
       var day = Logic.addDays(today, i);
       if (!isClosed(day)) days.push(day);
     }
@@ -89,15 +89,15 @@
   }
 
   // ---------- お客様の画面:日にち・人数・時間 ----------
-  var SYMBOL = { open: "◎", few: "△", full: "×", closed: "休" };
-  var WORD = { open: "空きあり", few: "残りわずか", full: "満席", closed: "定休日" };
+  var SYMBOL = { open: "◎", few: "△", full: "×", closed: "休", ended: "−" };
+  var WORD = { open: "空きあり", few: "残りわずか", full: "満席", closed: "定休日", ended: "今日の受付は終了" };
 
   function renderDays() {
     var box = $("days");
     box.textContent = "";
     for (var i = 0; i < DAYS_SHOWN; i++) {
       var date = Logic.addDays(today, i);
-      var info = Logic.dayStatus(isDemo ? demoRows : [], date, today, settings);
+      var info = Logic.dayStatus(isDemo ? demoRows : [], date, today, settings, nowInJapan().stamp);
       var p = date.split("-").map(Number);
       var wd = Logic.weekday(date);
       var button = el("button", "day day-" + info.status + (wd === 6 ? " is-sat" : wd === 0 ? " is-sun" : ""));
@@ -106,10 +106,10 @@
       button.appendChild(el("span", "day-week", i === 0 ? "今日" : WEEKDAYS[wd]));
       button.appendChild(el("span", "day-num", (p[2] === 1 || i === 0 ? p[1] + "/" : "") + p[2]));
       // 本番(送信先あり)では、うまり具合はこの画面では分からないので、定休日だけを示す
-      var showSymbol = isDemo || info.status === "closed";
+      var showSymbol = isDemo || info.status === "closed" || info.status === "ended";
       button.appendChild(el("span", "day-sym", showSymbol ? SYMBOL[info.status] : ""));
       button.setAttribute("aria-label", Logic.prettyDate(date) + (showSymbol ? " " + WORD[info.status] : ""));
-      if (info.status === "closed" || info.status === "full") button.disabled = true;
+      if (info.status === "closed" || info.status === "full" || info.status === "ended") button.disabled = true;
       else (function (d) {
         button.addEventListener("click", function () {
           state.date = d;
@@ -143,14 +143,15 @@
     box.textContent = "";
     if (!state.date) { $("times-note").textContent = "日にちを選ぶと、空いている時間が出ます。"; return; }
     var open = 0;
-    Logic.slotList(isDemo ? demoRows : [], state.date, settings).forEach(function (slot) {
+    Logic.slotList(isDemo ? demoRows : [], state.date, settings, nowInJapan().stamp).forEach(function (slot) {
       var button = el("button", "pill", slot.time);
       button.type = "button";
       button.setAttribute("aria-pressed", String(slot.time === state.time));
       if (slot.left === 0) {
         button.disabled = true;
-        button.appendChild(el("small", "", "満席"));
-        button.setAttribute("aria-label", slot.time + " 満席");
+        var why = slot.past ? "受付終了" : "満席";
+        button.appendChild(el("small", "", why));
+        button.setAttribute("aria-label", slot.time + " " + why);
       } else {
         open++;
         if (isDemo && slot.left === 1) button.appendChild(el("small", "", "残り1組"));
@@ -422,8 +423,8 @@
     if (kind === "full") {
       var full = null;
       openDays(10).some(function (day) {
-        return Logic.slotList(demoRows, day, settings).some(function (slot) {
-          if (slot.left === 0) { full = { date: day, time: slot.time }; return true; }
+        return Logic.slotList(demoRows, day, settings, nowInJapan().stamp).some(function (slot) {
+          if (slot.left === 0 && !slot.past) { full = { date: day, time: slot.time }; return true; }
           return false;
         });
       });
@@ -469,7 +470,7 @@
       // 空いている最初の日と時間を選ぶ
       var picked = null;
       openDays(10).some(function (day) {
-        var slot = Logic.slotList(isDemo ? demoRows : [], day, settings).filter(function (s) { return s.left > 0; })[2];
+        var slot = Logic.slotList(isDemo ? demoRows : [], day, settings, nowInJapan().stamp).filter(function (s) { return s.left > 0; })[2];
         if (slot) { picked = { date: day, time: slot.time }; return true; }
         return false;
       });
@@ -501,7 +502,7 @@
       var raw = readForm();
       var input = Logic.normalize(raw);
       // 送る前に、画面側でも同じ確認をして、すぐに誤りを知らせる
-      var checked = Logic.validate(input, today, settings);
+      var checked = Logic.validate(input, today, settings, nowInJapan().stamp);
       if (!checked.ok && !checked.spam) {
         showErrors(checked.errors);
         showNotice($("notice"), "入力内容をご確認ください。", false);

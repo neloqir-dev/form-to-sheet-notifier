@@ -108,7 +108,8 @@ var FormLogic = (function () {
    * 入力内容を確かめる。
    * 戻り値: { ok: true/false, spam: true/false, errors: { 欄の名前: 説明 } }
    */
-  function validate(input, today, settings) {
+  // nowStamp("2026-11-30 14:05" の形)を渡すと、今日の、すでに過ぎた時刻も受け付けない
+  function validate(input, today, settings, nowStamp) {
     settings = settingsWith(settings);
     var errors = {};
 
@@ -141,6 +142,7 @@ var FormLogic = (function () {
 
       if (!input.time) errors.time = "希望時間を選んでください";
       else if (timeSlots(settings).indexOf(input.time) === -1) errors.time = "受付時間内の時刻を選んでください";
+      else if (isPastSlot(input.date, input.time, nowStamp)) errors.time = "過ぎた時刻は選べません";
 
       var party = Number(input.party);
       if (!input.party) errors.party = "人数を入力してください";
@@ -177,10 +179,17 @@ var FormLogic = (function () {
    * その日の、時間ごとの空き。フォームで「満席の時間」を、選ぶ前に見せるために使う。
    * 戻り値: [{ time: "10:00", left: 残りの組数 }]
    */
-  function slotList(rows, date, settings) {
+  function isPastSlot(date, time, nowStamp) {
+    if (!nowStamp) return false;
+    var stamp = String(nowStamp);
+    return date === stamp.slice(0, 10) && time <= stamp.slice(11, 16);
+  }
+
+  function slotList(rows, date, settings, nowStamp) {
     settings = settingsWith(settings);
     return timeSlots(settings).map(function (time) {
-      return { time: time, left: Math.max(0, settings.slotCapacity - countForSlot(rows, date, time)) };
+      var past = isPastSlot(date, time, nowStamp);
+      return { time: time, past: past, left: past ? 0 : Math.max(0, settings.slotCapacity - countForSlot(rows, date, time)) };
     });
   }
 
@@ -189,13 +198,15 @@ var FormLogic = (function () {
    * status は past(過ぎた日)/ far(先すぎる日)/ closed(定休日)/ full(満席)/ few(残りわずか)/ open(空きあり)。
    * open は、まだ空いている時間の数。
    */
-  function dayStatus(rows, date, today, settings) {
+  function dayStatus(rows, date, today, settings, nowStamp) {
     settings = settingsWith(settings);
     if (date < today) return { status: "past", open: 0 };
     if (date > addDays(today, settings.maxDaysAhead)) return { status: "far", open: 0 };
     if (settings.closedWeekdays.indexOf(weekday(date)) !== -1) return { status: "closed", open: 0 };
-    var slots = slotList(rows, date, settings);
+    var slots = slotList(rows, date, settings, nowStamp);
     var open = slots.filter(function (slot) { return slot.left > 0; }).length;
+    // 今日の受付時間がすべて過ぎていたら「受付終了」
+    if (open === 0 && slots.length && slots[slots.length - 1].past) return { status: "ended", open: 0 };
     if (open === 0) return { status: "full", open: 0 };
     // 空いている時間が全体の4分の1以下になったら「残りわずか」
     return { status: open <= Math.ceil(slots.length / 4) ? "few" : "open", open: open };
@@ -344,7 +355,7 @@ var FormLogic = (function () {
    */
   function decide(raw, rows, today, receivedAt, settings) {
     var input = normalize(raw);
-    var checked = validate(input, today, settings);
+    var checked = validate(input, today, settings, receivedAt);
     if (checked.spam) return { status: "spam", input: input };
     if (!checked.ok) return { status: "invalid", input: input, errors: checked.errors };
     if (isDuplicate(input, rows, receivedAt, settings)) return { status: "duplicate", input: input };

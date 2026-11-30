@@ -235,7 +235,8 @@ test("時間ごとの空きと、日ごとの状態(選ぶ前に、満席や定�
   const today = "2026-11-30"; // 月曜
   const day = "2026-12-01";
   assert.deepEqual(L.slotList([row(day, "10:00")], day, settings), [
-    { time: "10:00", left: 0 }, { time: "10:30", left: 1 }, { time: "11:00", left: 1 }, { time: "11:30", left: 1 },
+    { time: "10:00", past: false, left: 0 }, { time: "10:30", past: false, left: 1 },
+    { time: "11:00", past: false, left: 1 }, { time: "11:30", past: false, left: 1 },
   ]);
   assert.deepEqual(L.dayStatus([], day, today, settings), { status: "open", open: 4 });
   const three = [row(day, "10:00"), row(day, "10:30"), row(day, "11:00")];
@@ -255,4 +256,22 @@ test("日ごとの状態が「満席」の日時は、送信しても満席と�
   assert.equal(L.dayStatus([first.row], "2026-12-01", "2026-11-30", settings).status, "full");
   const second = L.decide(Object.assign({}, raw, { email: "b@example.com" }), [first.row], "2026-11-30", "2026-11-30 09:30", settings);
   assert.equal(second.status, "full");
+});
+
+test("今日の、すでに過ぎた時刻は受け付けない", () => {
+  const raw = reservation({ date: "2026-11-30", time: "12:00" });
+  assert.equal(L.decide(raw, [], "2026-11-30", "2026-11-30 11:59").status, "accepted");
+  const late = L.decide(raw, [], "2026-11-30", "2026-11-30 12:00");
+  assert.equal(late.status, "invalid");
+  assert.equal(late.errors.time, "過ぎた時刻は選べません");
+  assert.equal(L.decide(reservation({ date: "2026-12-01", time: "12:00" }), [], "2026-11-30", "2026-11-30 23:00").status, "accepted");
+});
+
+test("空きの表: 過ぎた時刻は選べず、すべて過ぎたら受付終了になる", () => {
+  const slots = L.slotList([], "2026-11-30", undefined, "2026-11-30 12:10");
+  assert.equal(slots.filter((s) => s.past).every((s) => s.left === 0), true);
+  assert.equal(slots.find((s) => s.time === "12:00").past, true);
+  assert.equal(slots.find((s) => s.time === "12:30").past, false);
+  assert.equal(L.dayStatus([], "2026-11-30", "2026-11-30", undefined, "2026-11-30 23:00").status, "ended");
+  assert.equal(L.dayStatus([], "2026-12-01", "2026-11-30", undefined, "2026-11-30 23:00").status, "open");
 });
