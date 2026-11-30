@@ -31,6 +31,20 @@
   }
 
   // 日本時間の「今日」と「現在時刻」
+  // 送信先をつないだとき(本番)は、仕組みの説明をやめて、お店のページとして見せる
+  function showAsShopPage() {
+    var title = settings.shopName + " ご予約・お問い合わせ";
+    document.title = title;
+    $("page-title").textContent = title;
+    $("page-lead").textContent = "ご希望の内容を入力して、送信してください。受付の確認メールをお送りします。";
+    var description = document.querySelector('meta[name="description"]');
+    if (description) description.setAttribute("content", settings.shopName + "のご予約・お問い合わせを受け付けるページです。");
+    $("guest-label").hidden = true;
+    $("shop-name").hidden = true;
+    $("guest-title-rest").textContent = "ご予約・お問い合わせの内容";
+    $("demo-footer").hidden = true;
+  }
+
   function nowInJapan() {
     var d = new Date(Date.now() + 9 * 60 * 60 * 1000);
     var day = d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate());
@@ -523,6 +537,7 @@
     updateType();
     $("demo-banner").hidden = !isDemo;
     $("shop").hidden = !isDemo;
+    if (!isDemo) showAsShopPage();
     if (isDemo) {
       seedDemoRows();
       renderShop();

@@ -14,8 +14,8 @@
 <body>
   <header class="counter-head">
     <div class="wrap">
-      <h1>予約・問い合わせの自動化</h1>
-      <p class="lead">フォームが送信されると、スプレッドシートへの記録、お店への通知、お客様への確認メールまでが、自動で進みます。</p>
+      <h1 id="page-title">予約・問い合わせの自動化</h1>
+      <p class="lead" id="page-lead">フォームが送信されると、スプレッドシートへの記録、お店への通知、お客様への確認メールまでが、自動で進みます。</p>
     </div>
   </header>
 
@@ -27,9 +27,9 @@
     <div class="layout" id="layout">
       <!-- ============ お客様の画面 ============ -->
       <section class="guest" aria-labelledby="guest-title">
-        <p class="side-label">お客様の画面</p>
+        <p class="side-label" id="guest-label">お客様の画面</p>
         <div class="guest-frame">
-          <h2 id="guest-title"><span id="shop-name"></span> ご予約・お問い合わせ</h2>
+          <h2 id="guest-title"><span id="shop-name"></span><span id="guest-title-rest"> ご予約・お問い合わせ</span></h2>
           <p class="hint" id="form-hint"></p>
 
           <ol class="stages" id="stages" aria-label="進み具合">
@@ -242,7 +242,7 @@
     </div>
   </main>
 
-  <footer class="site-footer">
+  <footer class="site-footer" id="demo-footer">
     <div class="wrap">
       <p>サーバーの契約は不要で、GoogleとGitHubの無料の機能だけで動きます。</p>
     </div>
