@@ -173,6 +173,34 @@ var FormLogic = (function () {
     return countForSlot(rows, date, time) >= settingsWith(settings).slotCapacity;
   }
 
+  /**
+   * その日の、時間ごとの空き。フォームで「満席の時間」を、選ぶ前に見せるために使う。
+   * 戻り値: [{ time: "10:00", left: 残りの組数 }]
+   */
+  function slotList(rows, date, settings) {
+    settings = settingsWith(settings);
+    return timeSlots(settings).map(function (time) {
+      return { time: time, left: Math.max(0, settings.slotCapacity - countForSlot(rows, date, time)) };
+    });
+  }
+
+  /**
+   * その日が予約できるかどうか。フォームの日付の一覧に出す。
+   * status は past(過ぎた日)/ far(先すぎる日)/ closed(定休日)/ full(満席)/ few(残りわずか)/ open(空きあり)。
+   * open は、まだ空いている時間の数。
+   */
+  function dayStatus(rows, date, today, settings) {
+    settings = settingsWith(settings);
+    if (date < today) return { status: "past", open: 0 };
+    if (date > addDays(today, settings.maxDaysAhead)) return { status: "far", open: 0 };
+    if (settings.closedWeekdays.indexOf(weekday(date)) !== -1) return { status: "closed", open: 0 };
+    var slots = slotList(rows, date, settings);
+    var open = slots.filter(function (slot) { return slot.left > 0; }).length;
+    if (open === 0) return { status: "full", open: 0 };
+    // 空いている時間が全体の4分の1以下になったら「残りわずか」
+    return { status: open <= Math.ceil(slots.length / 4) ? "few" : "open", open: open };
+  }
+
   /** 「YYYY-MM-DD HH:mm」を、分の通し番号にする(経過時間の計算用)。 */
   function stampToMinutes(stamp) {
     var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(stamp);
@@ -352,6 +380,10 @@ var FormLogic = (function () {
     addDays: addDays,
     countForSlot: countForSlot,
     isSlotFull: isSlotFull,
+    slotList: slotList,
+    dayStatus: dayStatus,
+    weekday: weekday,
+    prettyDate: prettyDate,
     isDuplicate: isDuplicate,
     makeReceiptNumber: makeReceiptNumber,
     buildRow: buildRow,

@@ -228,3 +228,31 @@ test("Apps Script のファイルが、文法として正しい", () => {
     assert.ok(source.includes("function " + name + "("), name + " が定義されている");
   }
 });
+
+test("時間ごとの空きと、日ごとの状態(選ぶ前に、満席や定休日が分かるようにする)", () => {
+  const settings = { slotCapacity: 1, openTime: "10:00", closeTime: "11:30", closedWeekdays: [3], maxDaysAhead: 30 };
+  const row = (date, time) => L.buildRow(L.normalize({ type: "予約", name: "見本", email: "a@example.com", date, time, party: "2" }), "R-1", "2026-11-30 09:00");
+  const today = "2026-11-30"; // 月曜
+  const day = "2026-12-01";
+  assert.deepEqual(L.slotList([row(day, "10:00")], day, settings), [
+    { time: "10:00", left: 0 }, { time: "10:30", left: 1 }, { time: "11:00", left: 1 }, { time: "11:30", left: 1 },
+  ]);
+  assert.deepEqual(L.dayStatus([], day, today, settings), { status: "open", open: 4 });
+  const three = [row(day, "10:00"), row(day, "10:30"), row(day, "11:00")];
+  assert.deepEqual(L.dayStatus(three, day, today, settings), { status: "few", open: 1 });
+  assert.deepEqual(L.dayStatus(three.concat([row(day, "11:30")]), day, today, settings), { status: "full", open: 0 });
+  assert.equal(L.dayStatus([], "2026-12-02", today, settings).status, "closed"); // 水曜は定休日
+  assert.equal(L.dayStatus([], "2026-11-29", today, settings).status, "past");
+  assert.equal(L.dayStatus([], "2027-01-15", today, settings).status, "far");
+  assert.equal(L.dayStatus([], today, today, settings).status, "open"); // 当日は予約できる
+});
+
+test("日ごとの状態が「満席」の日時は、送信しても満席として断られる(画面の表示と、受付の判断が食い違わない)", () => {
+  const settings = { slotCapacity: 1, openTime: "10:00", closeTime: "10:00", closedWeekdays: [] };
+  const raw = { type: "予約", name: "見本", email: "a@example.com", date: "2026-12-01", time: "10:00", party: "2" };
+  const first = L.decide(raw, [], "2026-11-30", "2026-11-30 09:00", settings);
+  assert.equal(first.status, "accepted");
+  assert.equal(L.dayStatus([first.row], "2026-12-01", "2026-11-30", settings).status, "full");
+  const second = L.decide(Object.assign({}, raw, { email: "b@example.com" }), [first.row], "2026-11-30", "2026-11-30 09:30", settings);
+  assert.equal(second.status, "full");
+});

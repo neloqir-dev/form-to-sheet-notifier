@@ -5,157 +5,251 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>予約・問い合わせの自動化</title>
   <meta name="description" content="予約・問い合わせフォームの内容をスプレッドシートに記録し、通知と自動返信を行う仕組みのデモです。">
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='6' width='24' height='20' rx='3' fill='%230b3c49'/%3E%3Ccircle cx='4' cy='16' r='3' fill='%23fff'/%3E%3Ccircle cx='28' cy='16' r='3' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kiwi+Maru:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="theme.css">
 </head>
 <body>
   <header class="counter-head">
     <div class="wrap">
       <h1>予約・問い合わせの自動化</h1>
-      <p class="updated">フォーム → スプレッドシート → 通知・自動返信</p>
+      <p class="lead">フォームが送信されると、スプレッドシートへの記録、お店への通知、お客様への確認メールまでが、自動で進みます。</p>
     </div>
   </header>
 
   <main class="wrap">
     <p class="banner" id="demo-banner" hidden>
-      これは<strong>デモ</strong>です。入力した内容は、どこにも送信・保存されません。右側(スマートフォンでは下)に、実際に動かしたときの結果を表示します。
+      これは<strong>デモ</strong>です。入力した内容は、どこにも送信・保存されません。「お客様の画面」で送信すると、「お店の側で起きること」に結果が出ます。最初から入っている予約は、説明用の架空のものです。
     </p>
 
-    <div class="layout">
-      <section class="panel" aria-labelledby="form-title">
-        <h2 id="form-title">受付フォーム</h2>
-        <p class="hint" id="form-hint"></p>
+    <div class="layout" id="layout">
+      <!-- ============ お客様の画面 ============ -->
+      <section class="guest" aria-labelledby="guest-title">
+        <p class="side-label">お客様の画面</p>
+        <div class="guest-frame">
+          <h2 id="guest-title"><span id="shop-name"></span> ご予約・お問い合わせ</h2>
+          <p class="hint" id="form-hint"></p>
 
-        <form id="form" novalidate>
-          <div class="field">
-            <fieldset>
+          <ol class="stages" id="stages" aria-label="進み具合">
+            <li data-stage="input" aria-current="step">入力</li>
+            <li data-stage="confirm">確認</li>
+            <li data-stage="done">完了</li>
+          </ol>
+
+          <form id="form" novalidate>
+            <fieldset class="field">
               <legend>ご用件</legend>
-              <div class="radios">
-                <label><input type="radio" name="type" value="予約" checked> 予約</label>
-                <label><input type="radio" name="type" value="問い合わせ"> 問い合わせ</label>
+              <div class="seg" id="type-seg">
+                <label><input type="radio" name="type" value="予約" checked><span>予約する</span></label>
+                <label><input type="radio" name="type" value="問い合わせ"><span>問い合わせる</span></label>
               </div>
+              <p class="error" id="error-type" hidden></p>
             </fieldset>
-            <p class="error" id="error-type" hidden></p>
-          </div>
 
-          <div class="field">
-            <label for="name">お名前</label>
-            <input type="text" id="name" name="name" autocomplete="name" maxlength="50">
-            <p class="error" id="error-name" hidden></p>
-          </div>
-
-          <div class="field">
-            <label for="email">メールアドレス</label>
-            <input type="email" id="email" name="email" autocomplete="email" inputmode="email">
-            <p class="error" id="error-email" hidden></p>
-          </div>
-
-          <div class="field">
-            <label for="phone">電話番号<span class="optional">任意</span></label>
-            <input type="tel" id="phone" name="phone" autocomplete="tel" inputmode="tel">
-            <p class="error" id="error-phone" hidden></p>
-          </div>
-
-          <div id="reservation-fields">
-            <div class="row2">
-              <div class="field">
-                <label for="date">希望日</label>
-                <input type="date" id="date" name="date">
+            <div id="reservation-fields">
+              <fieldset class="field">
+                <legend>日にち<span class="required">必須</span></legend>
+                <div class="days" id="days" role="group" aria-label="日にち"></div>
+                <ul class="legend" id="legend">
+                  <li><span class="sym sym-open">◎</span>空きあり</li>
+                  <li><span class="sym sym-few">△</span>残りわずか</li>
+                  <li><span class="sym sym-full">×</span>満席</li>
+                  <li><span class="sym sym-closed">休</span>定休日</li>
+                </ul>
                 <p class="error" id="error-date" hidden></p>
-              </div>
-              <div class="field">
-                <label for="time">希望時間</label>
-                <select id="time" name="time"></select>
+              </fieldset>
+
+              <fieldset class="field">
+                <legend>人数<span class="required">必須</span></legend>
+                <div class="party" id="party" role="group" aria-label="人数"></div>
+                <p class="note" id="party-note"></p>
+                <p class="error" id="error-party" hidden></p>
+              </fieldset>
+
+              <fieldset class="field">
+                <legend>時間<span class="required">必須</span></legend>
+                <div class="times" id="times" role="group" aria-label="時間"></div>
+                <p class="note" id="times-note">日にちを選ぶと、空いている時間が出ます。</p>
                 <p class="error" id="error-time" hidden></p>
-              </div>
+              </fieldset>
             </div>
+
             <div class="field">
-              <label for="party">人数</label>
-              <input type="number" id="party" name="party" min="1" max="10" inputmode="numeric">
-              <p class="error" id="error-party" hidden></p>
+              <label for="name">お名前<span class="required">必須</span></label>
+              <input type="text" id="name" name="name" autocomplete="name" maxlength="50" placeholder="例: 見本 太郎">
+              <p class="error" id="error-name" hidden></p>
             </div>
+
+            <div class="field">
+              <label for="email">メールアドレス<span class="required">必須</span></label>
+              <input type="email" id="email" name="email" autocomplete="email" inputmode="email" placeholder="例: taro@example.com">
+              <p class="note">確認のメールをお送りします。届かないときは、迷惑メールの設定をご確認ください。</p>
+              <p class="error" id="error-email" hidden></p>
+            </div>
+
+            <div class="field">
+              <label for="phone">電話番号<span class="optional">任意</span></label>
+              <input type="tel" id="phone" name="phone" autocomplete="tel" inputmode="tel" placeholder="例: 090-0000-0000">
+              <p class="error" id="error-phone" hidden></p>
+            </div>
+
+            <div class="field">
+              <label for="message"><span id="message-label">ご要望</span><span class="optional" id="message-optional">任意</span><span class="required" id="message-required" hidden>必須</span></label>
+              <textarea id="message" name="message" maxlength="1000" rows="3"></textarea>
+              <p class="note" id="message-note">アレルギーや、席のご希望があればお書きください。</p>
+              <p class="error" id="error-message" hidden></p>
+            </div>
+
+            <div class="trap" aria-hidden="true">
+              <label for="website">この欄は空のままにしてください</label>
+              <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+            </div>
+
+            <p class="privacy" id="privacy"></p>
+
+            <div class="actions">
+              <button type="submit" class="submit" id="to-confirm">内容を確認する</button>
+              <button type="button" class="text-button" id="fill-sample">サンプルを入力する</button>
+            </div>
+            <p class="notice" id="notice" role="status" hidden></p>
+          </form>
+
+          <div class="confirm" id="confirm" hidden tabindex="-1">
+            <p class="confirm-lead">まだ送信していません。内容を確かめて、下のボタンを押してください。</p>
+            <dl class="confirm-list" id="confirm-list"></dl>
+            <div class="actions">
+              <button type="button" class="submit" id="send">この内容で送信する</button>
+              <button type="button" class="text-button" id="back">入力に戻る</button>
+            </div>
+            <p class="notice" id="confirm-notice" role="status" hidden></p>
           </div>
 
-          <div class="field">
-            <label for="message"><span id="message-label">ご要望</span><span class="optional" id="message-optional">任意</span></label>
-            <textarea id="message" name="message" maxlength="1000"></textarea>
-            <p class="error" id="error-message" hidden></p>
+          <div class="done" id="done" hidden tabindex="-1">
+            <div class="ticket">
+              <p class="ticket-title">受付票</p>
+              <p class="ticket-number" id="ticket-number"></p>
+              <p class="ticket-note" id="ticket-note"></p>
+            </div>
+            <h3>このあと起きること</h3>
+            <ol class="next" id="next"></ol>
+            <a class="see-shop" id="see-shop" href="#shop">お店の側で起きたことを見る</a>
+            <button type="button" class="text-button" id="again">続けて、もう1件入力する</button>
           </div>
-
-          <div class="trap" aria-hidden="true">
-            <label for="website">この欄は空のままにしてください</label>
-            <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
-          </div>
-
-          <div class="actions">
-            <button type="submit" class="submit" id="submit">送信する</button>
-            <button type="button" class="chip" id="fill-sample">サンプルを入力</button>
-          </div>
-          <p class="notice" id="notice" role="status" hidden></p>
-        </form>
-
-        <div class="ticket" id="ticket" hidden>
-          <p class="ticket-title">受付票</p>
-          <p class="ticket-number" id="ticket-number"></p>
-          <p class="ticket-note" id="ticket-note"></p>
         </div>
       </section>
 
-      <div class="results" id="results" hidden>
+      <!-- ============ お店の画面 ============ -->
+      <section class="shop" id="shop" aria-labelledby="shop-title" hidden>
+        <p class="side-label">お店の側で起きること</p>
+        <h2 class="sr-only" id="shop-title">お店の側で起きること</h2>
+
         <ol class="flow" id="flow" aria-label="送信したあとの流れ">
-          <li data-panel="sheet-title">記録</li>
-          <li data-panel="notify-title">通知</li>
-          <li data-panel="reply-title">返信</li>
-          <li data-panel="reminder-title">毎朝のまとめ</li>
+          <li data-target="desk">記録する</li>
+          <li data-target="notify">お店に知らせる</li>
+          <li data-target="reply">お客様に返信する</li>
+          <li data-target="reminder">毎朝まとめる</li>
         </ol>
-        <section class="panel" aria-labelledby="sheet-title">
-          <h2 id="sheet-title"><span class="step">1</span>スプレッドシートに記録される</h2>
-          <p class="hint">受付番号を付けて、1行ずつ追加します。色の付いた行が、いま追加された分です。</p>
-          <div class="table-wrap">
-            <table>
-              <thead><tr id="sheet-head"></tr></thead>
-              <tbody id="sheet-body"></tbody>
-            </table>
+
+        <section class="block" id="desk" aria-labelledby="desk-title">
+          <header class="block-head">
+            <h3 id="desk-title">受付の一覧</h3>
+            <p class="block-note">スプレッドシートに、1件1行で記録されます</p>
+          </header>
+          <div class="desk-tools">
+            <div class="tabs" role="group" aria-label="対応の状況" id="status-tabs">
+              <button type="button" data-status="未対応" aria-pressed="true">未対応<span class="n" id="n-new"></span></button>
+              <button type="button" data-status="対応済み" aria-pressed="false">対応済み<span class="n" id="n-done"></span></button>
+              <button type="button" data-status="" aria-pressed="false">すべて<span class="n" id="n-all"></span></button>
+            </div>
+            <div class="tabs" role="group" aria-label="種別" id="type-tabs">
+              <button type="button" data-kind="" aria-pressed="true">両方</button>
+              <button type="button" data-kind="予約" aria-pressed="false">予約</button>
+              <button type="button" data-kind="問い合わせ" aria-pressed="false">問い合わせ</button>
+            </div>
+            <label class="sr-only" for="desk-search">名前か受付番号でさがす</label>
+            <input type="search" id="desk-search" placeholder="名前か受付番号でさがす" autocomplete="off">
           </div>
+          <ul class="tickets" id="tickets"></ul>
+          <p class="empty" id="desk-empty" hidden>当てはまる受付はありません。</p>
+          <button type="button" class="more" id="desk-more" hidden></button>
+          <details class="raw">
+            <summary>スプレッドシートの行として見る(いちばん新しい1件)</summary>
+            <div class="table-wrap">
+              <table>
+                <thead><tr id="sheet-head"></tr></thead>
+                <tbody id="sheet-body"></tbody>
+              </table>
+            </div>
+          </details>
         </section>
 
-        <section class="panel" aria-labelledby="notify-title">
-          <h2 id="notify-title"><span class="step">2</span>お店に通知が届く(Slack / Discord)</h2>
-          <p class="hint">受付と同時に届きます。</p>
+        <section class="block" id="notify" aria-labelledby="notify-title">
+          <header class="block-head">
+            <h3 id="notify-title">お店に届く通知</h3>
+            <p class="block-note">Slack か Discord に、受付と同時に届きます</p>
+          </header>
           <pre class="message-box" id="notification"></pre>
           <p class="placeholder" id="notification-empty">フォームを送信すると、ここに通知の内容が表示されます。</p>
         </section>
 
-        <section class="panel" aria-labelledby="reply-title">
-          <h2 id="reply-title"><span class="step">3</span>お客様に自動返信メールが届く</h2>
-          <p class="hint">入力されたメールアドレス宛てに、受付の確認を送ります。</p>
+        <section class="block" id="reply" aria-labelledby="reply-title">
+          <header class="block-head">
+            <h3 id="reply-title">お客様に届く確認メール</h3>
+            <p class="block-note">入力されたメールアドレス宛てに、自動で送ります</p>
+          </header>
           <p class="mail-subject" id="reply-subject" hidden></p>
           <pre class="message-box" id="reply-body"></pre>
           <p class="placeholder" id="reply-empty">フォームを送信すると、ここにメールの内容が表示されます。</p>
         </section>
 
-        <section class="panel" aria-labelledby="reminder-title">
-          <h2 id="reminder-title"><span class="step">4</span>毎朝9時に、まとめが届く</h2>
-          <p class="hint">今日と明日の予約、返事をしていないお問い合わせを知らせます。</p>
-          <pre class="message-box" id="reminder"></pre>
+        <section class="block" id="reminder" aria-labelledby="reminder-title">
+          <header class="block-head">
+            <h3 id="reminder-title">毎朝9時のまとめ</h3>
+            <p class="block-note">今日と明日の予約、返事をしていない問い合わせを知らせます</p>
+          </header>
+          <pre class="message-box" id="reminder-box"></pre>
         </section>
-      </div>
+
+        <section class="block" id="refuse" aria-labelledby="refuse-title">
+          <header class="block-head">
+            <h3 id="refuse-title">受け付けない送信</h3>
+            <p class="block-note">次の送信は、記録も通知もしません。ボタンで再現できます</p>
+          </header>
+          <div class="refuse-buttons" id="refuse-buttons">
+            <button type="button" data-case="full">満席の日時</button>
+            <button type="button" data-case="closed">定休日</button>
+            <button type="button" data-case="duplicate">二重送信</button>
+            <button type="button" data-case="spam">自動投稿(迷惑な送信)</button>
+          </div>
+          <dl class="refuse-result" id="refuse-result" aria-live="polite" hidden>
+            <div><dt>送られた内容</dt><dd id="refuse-input"></dd></div>
+            <div><dt>判断</dt><dd id="refuse-verdict"></dd></div>
+            <div><dt>お客様への表示</dt><dd id="refuse-shown"></dd></div>
+            <div><dt>受付の一覧</dt><dd id="refuse-rows"></dd></div>
+          </dl>
+        </section>
+
+        <section class="block extra" aria-labelledby="extra-title">
+          <header class="block-head">
+            <h3 id="extra-title">この見本に入っていないもの</h3>
+          </header>
+          <p>予約の変更と取り消し、前日のお知らせメール、担当者の割り当て、Googleカレンダーへの登録は、この見本には入っていません。ご相談いただければ、追加できます。</p>
+        </section>
+      </section>
     </div>
   </main>
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>デモの表に最初から入っている受付は、説明用の架空のものです。</p>
+      <p>サーバーの契約は不要で、Googleの無料の機能だけで動きます。</p>
     </div>
   </footer>
 
+  <noscript><p class="banner">この画面は、JavaScriptを有効にすると表示されます。</p></noscript>
   <script src="config.js"></script>
   <script src="logic.js"></script>
   <script src="app.js"></script>
-  <script src="demo.js"></script>
 </body>
 </html>
