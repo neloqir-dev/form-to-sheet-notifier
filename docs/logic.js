@@ -284,7 +284,7 @@ var FormLogic = (function () {
     return found.length ? text(found[found.length - 1][0]) : "";
   }
 
-  /** 受付番号を作る。例: 予約は R-20261129-003、問い合わせは Q-20261129-001。 */
+  /** 受付番号を作る。例: 予約は R-20261129-003、問い合わせは Q-20261129-001。1000件目からは4けたになる。 */
   function makeReceiptNumber(type, today, rows) {
     var prefix = (type === TYPE_RESERVATION ? "R" : "Q") + "-" + today.replace(/-/g, "") + "-";
     var max = 0;
@@ -292,7 +292,9 @@ var FormLogic = (function () {
       var number = text(row[0]);
       if (number.indexOf(prefix) === 0) max = Math.max(max, Number(number.slice(prefix.length)) || 0);
     });
-    return prefix + ("00" + (max + 1)).slice(-3);
+    var next = String(max + 1);
+    while (next.length < 3) next = "0" + next;
+    return prefix + next;
   }
 
   /** 表計算ソフトで「式」として実行されないよう、先頭が = + - @ の入力には ' を付ける。 */

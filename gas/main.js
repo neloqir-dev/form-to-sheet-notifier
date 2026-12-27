@@ -211,15 +211,23 @@ function reportOnce_(key, message) {
   tellShop_("【お知らせ】" + message);
 }
 
+/** Slackでは <!channel> や <@…> が呼び出しになるので、< > & を、ただの文字として送る形に変える。 */
+function slackText_(message) {
+  return message.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /** SlackとDiscordに送る。失敗したら間隔を広げて3回までやり直し、だめなら記録して持ち主にメールする。 */
 function notify_(message) {
   var props = PropertiesService.getScriptProperties();
   var targets = [];
   if (props.getProperty("SLACK_WEBHOOK_URL")) {
-    targets.push({ name: "Slack", url: props.getProperty("SLACK_WEBHOOK_URL"), payload: { text: message } });
+    targets.push({ name: "Slack", url: props.getProperty("SLACK_WEBHOOK_URL"), payload: { text: slackText_(message) } });
   }
   if (props.getProperty("DISCORD_WEBHOOK_URL")) {
-    targets.push({ name: "Discord", url: props.getProperty("DISCORD_WEBHOOK_URL"), payload: { content: message.slice(0, 1900) } });
+    targets.push({ name: "Discord", url: props.getProperty("DISCORD_WEBHOOK_URL"), payload: {
+      content: message.slice(0, 1900),
+      allowed_mentions: { parse: [] } // 入力に @everyone などがあっても、呼び出しにしない
+    } });
   }
   targets.forEach(function (target) {
     var lastError = "";

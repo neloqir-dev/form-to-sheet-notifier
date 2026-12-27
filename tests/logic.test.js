@@ -323,3 +323,11 @@ test("定休日の設定の読み方", () => {
   assert.deepEqual(L.parseClosedWeekdays("1, 2"), [1, 2]);
   assert.deepEqual(L.parseClosedWeekdays("３、"), [3]);
 });
+
+test("受付番号は、1000件目からけたを増やし、重ならない", () => {
+  const next = (last) => L.makeReceiptNumber("予約", TODAY, [[last]]);
+  assert.equal(next("R-20261130-998"), "R-20261130-999");
+  assert.equal(next("R-20261130-999"), "R-20261130-1000");
+  assert.equal(next("R-20261130-1000"), "R-20261130-1001");
+  assert.equal(next("R-20261130-9999"), "R-20261130-10000");
+});

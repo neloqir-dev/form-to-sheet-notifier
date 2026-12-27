@@ -372,3 +372,30 @@ test("定休日を「なし」にすると水曜も受け付け、設定しな�
   env.context.setup();
   assert.equal(post(env, wednesday).errors.date, "この日は定休日です");
 });
+
+const CALLS = "<!channel> <!here> <!everyone> <@U012AB3CD> <#C123ABC456> @everyone @here <@123> A&B";
+const CALLING = { type: "問い合わせ", name: "<!here>", email: "a@example.com", message: CALLS };
+
+test("Slackへの通知: 入力に呼び出しの文字があっても、ただの文字として送る", () => {
+  const env = createEnvironment({ properties: SLACK });
+  env.context.setup();
+  post(env, CALLING);
+  googleForm(env, { 希望日: "<!channel>" }); // 受け付けられなかったときのお知らせも同じ
+  assert.equal(env.posts.length, 2);
+  for (const text of texts(env)) assert.ok(!/[<>]/.test(text));
+  assert.ok(texts(env)[0].includes("&lt;!channel&gt;") && texts(env)[0].includes("A&amp;B"));
+  assert.ok(!("link_names" in env.posts[0].payload) && !("parse" in env.posts[0].payload)); // 付けると @here などが呼び出しになりうる
+  // 表の記録とメールの文は、入力のまま
+  assert.equal(env.sheets["受付一覧"][1][9], CALLS);
+  assert.ok(env.mails[0].body.includes(CALLS));
+});
+
+test("Discordへの通知: どの呼び出しも働かない指定を、必ず付ける", () => {
+  const env = createEnvironment({ properties: { DISCORD_WEBHOOK_URL: "https://discord.example/y" } });
+  env.context.setup();
+  post(env, CALLING);
+  googleForm(env, { 希望日: "@everyone" });
+  assert.equal(env.posts.length, 2);
+  for (const { payload } of env.posts) assert.deepEqual(payload.allowed_mentions, { parse: [] });
+  assert.ok(env.posts[0].payload.content.includes(CALLS)); // 文字としては、そのまま読める
+});
