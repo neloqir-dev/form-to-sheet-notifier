@@ -30,7 +30,9 @@ var FormLogic = (function () {
     maxPartySize: 10,        // 1組の人数の上限
     maxDaysAhead: 90,        // 何日先まで予約できるか
     closedWeekdays: [3],     // 定休日(0=日曜 … 6=土曜)。初期値は水曜
-    duplicateMinutes: 10,    // この時間内の同じ内容の送信は、二重送信として扱う
+    duplicateMinutes: 10,    // この時間内の、中身がすべて同じ送信は、二重送信として扱う
+    maxPerEmailPerHour: 3,   // 同じメールアドレスから、1時間に受け付ける件数
+    maxMailsPerHour: 30,     // 全体の受付が1時間にこの件数になったら、確認メールを止める(記録と通知は続ける)
     maxMessageLength: 1000
   };
 
@@ -55,6 +57,30 @@ var FormLogic = (function () {
       .trim();
   }
 
+  /** 「2026/12/1」も「2026-12-01」の形にそろえる(Googleフォームからは / で届くことがある)。 */
+  function normalizeDate(value) {
+    var m = /^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/.exec(value);
+    return m ? m[1] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[3]).slice(-2) : value;
+  }
+
+  /** 「9:00」「11:00:00」も「09:00」「11:00」の形にそろえる。 */
+  function normalizeTime(value) {
+    var m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(value);
+    return m ? ("0" + m[1]).slice(-2) + ":" + m[2] : value;
+  }
+
+  /**
+   * 定休日の設定(CLOSED_WEEKDAYS)を読む。
+   * 設定がなければ null(初期値を使う)。「なし」「none」や空なら、定休日なし。0〜6 以外は無視する。
+   */
+  function parseClosedWeekdays(value) {
+    if (value === undefined || value === null) return null;
+    return toHalfWidth(value).split(/[,、]/)
+      .map(function (part) { return part.trim(); })
+      .filter(function (part) { return /^[0-6]$/.test(part); })
+      .map(Number);
+  }
+
   /** フォームから届いた値を、決まった形にそろえる。 */
   function normalize(raw) {
     raw = raw || {};
@@ -63,8 +89,8 @@ var FormLogic = (function () {
       name: text(raw.name).replace(/\s+/g, " ").trim(),
       email: toHalfWidth(raw.email).toLowerCase(),
       phone: toHalfWidth(raw.phone).replace(/[^\d+-]/g, ""),
-      date: toHalfWidth(raw.date),
-      time: toHalfWidth(raw.time),
+      date: normalizeDate(toHalfWidth(raw.date)),
+      time: normalizeTime(toHalfWidth(raw.time)),
       party: toHalfWidth(raw.party),
       message: text(raw.message).replace(/\r\n/g, "\n").trim(),
       website: text(raw.website).trim() // 人には見えない欄。自動投稿プログラムだけが埋める
@@ -122,6 +148,7 @@ var FormLogic = (function () {
     else if (input.name.length > 50) errors.name = "お名前は50文字以内で入力してください";
 
     if (!input.email) errors.email = "メールアドレスを入力してください";
+    else if (input.email.length > 254) errors.email = "メールアドレスが長すぎます";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input.email)) errors.email = "メールアドレスの形を確認してください";
 
     if (input.phone && !/^\+?[\d-]{10,15}$/.test(input.phone)) errors.phone = "電話番号の形を確認してください";
@@ -219,17 +246,42 @@ var FormLogic = (function () {
     return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000;
   }
 
-  /** ボタンの二度押しなどで、同じ内容が続けて届いていないか。 */
+  /** 記録した行から、お客様が入力した部分(種別〜内容)だけを取り出す。式よけの ' は、あってもなくても同じとみなす。 */
+  function enteredPart(row) {
+    return row.slice(2, 10).map(function (value) { return text(value).replace(/^'(?=[=+\-@])/, ""); }).join("\u0000");
+  }
+
+  /** ボタンの二度押しなどで、中身がすべて同じ送信が続けて届いていないか。1か所でも直してあれば、別の受付にする。 */
   function isDuplicate(input, rows, receivedAt, settings) {
     settings = settingsWith(settings);
     var now = stampToMinutes(receivedAt);
+    var entered = enteredPart(buildRow(input, "", receivedAt));
     return rows.some(function (row) {
-      var item = rowToObject(row);
-      var elapsed = now - stampToMinutes(item["受付日時"]);
-      return item["メール"] === input.email && item["種別"] === input.type &&
-        item["希望日"] === input.date && item["希望時間"] === input.time &&
-        item["内容"] === input.message && elapsed >= 0 && elapsed <= settings.duplicateMinutes;
+      var elapsed = now - stampToMinutes(text(row[1]));
+      return enteredPart(row) === entered && elapsed >= 0 && elapsed <= settings.duplicateMinutes;
     });
+  }
+
+  function sameEmail(row, email) {
+    return text(row[4]).replace(/^'/, "") === email.replace(/^'/, "");
+  }
+
+  /** この1時間の受付の件数。email を渡すと、そのアドレスの分だけを数える。 */
+  function countLastHour(rows, receivedAt, email) {
+    var now = stampToMinutes(receivedAt);
+    return rows.filter(function (row) {
+      var elapsed = now - stampToMinutes(text(row[1]));
+      return elapsed >= 0 && elapsed < 60 && (email === undefined || sameEmail(row, email));
+    }).length;
+  }
+
+  /** 同じアドレスから、同じ日時の予約がすでにあれば、その受付番号(なければ空)。直して送り直した予約に、お店が気づけるようにする。 */
+  function earlierReceipt(input, rows) {
+    if (input.type !== TYPE_RESERVATION) return "";
+    var found = rows.filter(function (row) {
+      return row[2] === TYPE_RESERVATION && row[6] === input.date && row[7] === input.time && sameEmail(row, input.email);
+    });
+    return found.length ? text(found[found.length - 1][0]) : "";
   }
 
   /** 受付番号を作る。例: 予約は R-20261129-003、問い合わせは Q-20261129-001。 */
@@ -274,7 +326,7 @@ var FormLogic = (function () {
   }
 
   /** 店側に届く通知(Slack / Discord)。 */
-  function buildNotification(input, receipt) {
+  function buildNotification(input, receipt, notes) {
     var lines = [];
     if (input.type === TYPE_RESERVATION) {
       lines.push("【予約が入りました】" + receipt);
@@ -285,7 +337,7 @@ var FormLogic = (function () {
     lines.push("お名前: " + input.name + " 様");
     lines.push("連絡先: " + input.email + (input.phone ? " / " + input.phone : ""));
     if (input.message) lines.push("内容: " + input.message);
-    return lines.join("\n");
+    return lines.concat(notes || []).join("\n");
   }
 
   /** お客様に送る自動返信メール。 */
@@ -351,9 +403,11 @@ var FormLogic = (function () {
 
   /**
    * 1件の受付を最初から最後まで判断する。
-   * 戻り値の status は accepted(受付)/ invalid(入力の誤り)/ spam / duplicate / full(満席)のいずれか。
+   * 戻り値の status は accepted(受付)/ invalid(入力の誤り)/ spam / duplicate / full(満席)/
+   * limited(同じアドレスからの件数の上限)のいずれか。mailHeld が true なら、確認メールは送らない。
    */
   function decide(raw, rows, today, receivedAt, settings) {
+    settings = settingsWith(settings);
     var input = normalize(raw);
     var checked = validate(input, today, settings, receivedAt);
     if (checked.spam) return { status: "spam", input: input };
@@ -363,16 +417,33 @@ var FormLogic = (function () {
       return {
         status: "full",
         input: input,
-        errors: { time: "この日時は満席です。別の時間をお選びください" }
+        earlier: earlierReceipt(input, rows),
+        errors: {
+          time: "この日時は満席です。別の時間をお選びください",
+          form: "この日時は満席です。送信ずみの予約を直したいときは、お店にご連絡ください"
+        }
       };
     }
+    if (countLastHour(rows, receivedAt, input.email) >= settings.maxPerEmailPerHour) {
+      return {
+        status: "limited",
+        input: input,
+        errors: { form: "続けて受け付けられる件数をこえました。1時間ほど待つか、お店に直接ご連絡ください" }
+      };
+    }
+    var mailHeld = countLastHour(rows, receivedAt) >= settings.maxMailsPerHour;
+    var earlier = earlierReceipt(input, rows);
+    var notes = [];
+    if (earlier) notes.push("※ 同じアドレスから、同じ日時の予約があります(" + earlier + ")。直して送り直したものかもしれません");
+    if (mailHeld) notes.push("※ 受付が急に増えているため、確認メールは送っていません");
     var receipt = makeReceiptNumber(input.type, today, rows);
     return {
       status: "accepted",
       input: input,
       receipt: receipt,
       row: buildRow(input, receipt, receivedAt),
-      notification: buildNotification(input, receipt),
+      mailHeld: mailHeld,
+      notification: buildNotification(input, receipt, notes),
       reply: buildAutoReply(input, receipt, settings)
     };
   }
@@ -386,6 +457,7 @@ var FormLogic = (function () {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     settingsWith: settingsWith,
     normalize: normalize,
+    parseClosedWeekdays: parseClosedWeekdays,
     validate: validate,
     timeSlots: timeSlots,
     addDays: addDays,

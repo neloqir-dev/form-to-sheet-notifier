@@ -15,7 +15,7 @@ function createEnvironment(options = {}) {
   const sleeps = [];
   const properties = Object.assign({ SHOP_NAME: "見本カフェ" }, options.properties);
   const responses = (options.responses || []).slice();
-  const now = new Date(options.now || "2026-11-30T01:00:00Z"); // 日本時間 10:00
+  let now = new Date(options.now || "2026-11-30T01:00:00Z"); // 日本時間 10:00
 
   function sheet(name) {
     const rows = sheets[name];
@@ -33,6 +33,8 @@ function createEnvironment(options = {}) {
       }),
     };
   }
+
+  const cache = {};
 
   const context = {
     Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now.getTime()])); } },
@@ -64,6 +66,12 @@ function createEnvironment(options = {}) {
       sleep: (ms) => { sleeps.push(ms); },
     },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (key) => (key in properties ? properties[key] : null) }) },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (key) => (cache[key] && cache[key].until > now.getTime() ? cache[key].value : null),
+        put: (key, value, seconds) => { cache[key] = { value, until: now.getTime() + seconds * 1000 }; },
+      }),
+    },
     UrlFetchApp: {
       fetch: (url, params) => {
         posts.push({ url, payload: JSON.parse(params.payload) });
@@ -93,7 +101,7 @@ function createEnvironment(options = {}) {
   };
   vm.createContext(context);
   vm.runInContext(read("logic.js") + "\n" + read("main.js"), context);
-  return { context, sheets, mails, posts, sleeps };
+  return { context, sheets, mails, posts, sleeps, setNow: (value) => { now = new Date(value); } };
 }
 
 function post(env, data) {
@@ -248,4 +256,119 @@ test("動作確認用の関数: 外部に公開しなくても、1件を受け�
   const second = env.context.testSubmission();
   assert.equal(second.status, "accepted");
   assert.notEqual(env.sheets["受付一覧"][2][7], env.sheets["受付一覧"][1][7]);
+});
+
+const SLACK = { SLACK_WEBHOOK_URL: "https://hooks.slack.example/x" };
+const texts = (env) => env.posts.map((p) => p.payload.text);
+
+test("人数を直して送り直すと、新しい受付として記録し、通知とメールも出る", () => {
+  const env = createEnvironment({ properties: SLACK });
+  env.context.setup();
+  post(env, RESERVATION);
+  assert.deepEqual(post(env, Object.assign({}, RESERVATION, { party: "4" })), { ok: true, status: "accepted", receipt: "R-20261130-002" });
+  assert.deepEqual(env.sheets["受付一覧"].slice(1).map((row) => row[8]), ["2", "4"]);
+  assert.equal(env.mails.length, 2);
+  assert.ok(texts(env)[1].includes("(R-20261130-001)"));
+});
+
+test("直した予約が満席で断られたら、お店に知らせる", () => {
+  const env = createEnvironment({ properties: Object.assign({ SLOT_CAPACITY: "1" }, SLACK) });
+  env.context.setup();
+  post(env, RESERVATION);
+  assert.equal(post(env, Object.assign({}, RESERVATION, { party: "4" })).status, "full");
+  assert.equal(env.posts.length, 2);
+  assert.ok(texts(env)[1].includes("R-20261130-001"));
+});
+
+test("同じアドレスへ続けて送らせようとしても、メールは1時間に3通で止まり、お店には1回だけ知らせる", () => {
+  const env = createEnvironment({ properties: SLACK });
+  env.context.setup();
+  const send = (n) => post(env, { type: "問い合わせ", name: "n", email: "victim@example.com", message: "m" + n });
+  for (let n = 1; n <= 3; n++) assert.equal(send(n).status, "accepted");
+  for (let n = 4; n <= 20; n++) {
+    const refused = send(n);
+    assert.equal(refused.ok, false);
+    assert.equal(refused.status, "limited");
+    assert.ok(refused.errors.form);
+  }
+  assert.equal(env.mails.length, 3);
+  assert.equal(env.sheets["受付一覧"].length, 4);
+  assert.equal(texts(env).filter((text) => text.includes("1時間の上限")).length, 1);
+  assert.equal(env.sheets["ログ"].filter((row) => row[1] === "制限").length, 1);
+  env.setNow("2026-11-30T02:00:00Z"); // 1時間後
+  assert.equal(send(21).status, "accepted");
+});
+
+test("全体で1時間に30件をこえたら、確認メールだけを止め、記録と通知は続ける", () => {
+  const env = createEnvironment({ properties: SLACK });
+  env.context.setup();
+  let last;
+  for (let n = 1; n <= 40; n++) last = post(env, { type: "問い合わせ", name: "n", email: "v" + n + "@example.com", message: "m" });
+  assert.equal(last.status, "accepted");
+  assert.equal(last.mailed, false); // 画面で、メールが届かないことを伝える
+  assert.equal(env.mails.length, 30);
+  assert.equal(env.sheets["受付一覧"].length, 41);
+  assert.equal(texts(env).filter((text) => text.startsWith("【お問い合わせが届きました】")).length, 40);
+  assert.equal(texts(env).filter((text) => text.startsWith("【お知らせ】")).length, 1);
+});
+
+function googleForm(env, changes) {
+  const values = Object.assign({ 種別: "予約", お名前: "見本 花子", メール: "hanako@example.com", 希望日: "2026/12/01", 希望時間: "11:00:00", 人数: "2" }, changes);
+  env.context.onFormSubmit({ namedValues: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, [value]])) });
+}
+
+test("Googleフォーム: 2026/12/01 と 11:00:00 の形でも、予約を受け付ける", () => {
+  const env = createEnvironment();
+  env.context.setup();
+  googleForm(env);
+  assert.deepEqual(Array.from(env.sheets["受付一覧"][1]).slice(6, 8), ["2026-12-01", "11:00"]);
+  assert.equal(env.mails.length, 1);
+});
+
+test("Googleフォーム: 受け付けられなかった送信は、ログに残してお店に知らせる", () => {
+  for (const [changes, reason] of [
+    [{}, "満席"], [{ 希望日: "2026/12/02" }, "定休日"], [{ 希望日: "あした" }, "希望日の形"],
+  ]) {
+    const env = createEnvironment({ properties: Object.assign({ SLOT_CAPACITY: "1" }, SLACK) });
+    env.context.setup();
+    post(env, RESERVATION);
+    googleForm(env, changes);
+    assert.equal(env.sheets["受付一覧"].length, 2);
+    const log = env.sheets["ログ"].filter((row) => row[1] === "受付できず");
+    assert.equal(log.length, 1);
+    assert.ok(log[0][2].includes(reason) && log[0][2].includes("hanako@example.com"));
+    assert.ok(texts(env)[1].includes(reason) && texts(env)[1].includes("hanako@example.com"));
+  }
+});
+
+test("Googleフォーム: 通知先がなければ、受け付けられなかったことを持ち主にメールする", () => {
+  const env = createEnvironment();
+  env.context.setup();
+  googleForm(env, { 希望日: "2026/12/02" });
+  assert.equal(env.mails.length, 1);
+  assert.equal(env.mails[0].to, "owner@example.com");
+  assert.ok(env.mails[0].body.includes("定休日"));
+});
+
+test("Googleフォーム: 1時間の上限で断った送信も、中身をログに残す", () => {
+  const env = createEnvironment({ properties: SLACK });
+  env.context.setup();
+  for (let n = 1; n <= 5; n++) googleForm(env, { 種別: "問い合わせ", 内容: "質問" + n });
+  assert.equal(env.sheets["受付一覧"].length, 4);
+  const log = env.sheets["ログ"].filter((row) => row[1] === "受付できず").map((row) => row[2]);
+  assert.equal(log.length, 2);
+  assert.ok(log[0].includes("質問4") && log[1].includes("質問5"));
+  assert.equal(texts(env).length, 4); // 受付3件と、上限のお知らせ1回
+});
+
+test("定休日を「なし」にすると水曜も受け付け、設定しないと水曜は断る", () => {
+  const wednesday = Object.assign({}, RESERVATION, { date: "2026-12-02" });
+  for (const none of ["なし", "none", ""]) {
+    const env = createEnvironment({ properties: { CLOSED_WEEKDAYS: none } });
+    env.context.setup();
+    assert.equal(post(env, wednesday).status, "accepted", none);
+  }
+  const env = createEnvironment();
+  env.context.setup();
+  assert.equal(post(env, wednesday).errors.date, "この日は定休日です");
 });

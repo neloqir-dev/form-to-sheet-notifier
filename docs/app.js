@@ -261,7 +261,7 @@
     showStage("confirm");
   }
 
-  function showDone(receipt, type) {
+  function showDone(receipt, type, noMail) {
     $("ticket-number").textContent = receipt || "受け付けました";
     $("ticket-note").textContent = type === Logic.TYPE_RESERVATION ? "ご予約を受け付けました" : "お問い合わせを受け付けました";
     var next = $("next");
@@ -269,7 +269,10 @@
     (type === Logic.TYPE_RESERVATION
       ? ["確認のメールが、すぐに届きます。", "お店に通知が届き、予約の表に記録されます。", "当日の朝、お店の「今日の予約」に載ります。"]
       : ["確認のメールが、すぐに届きます。", "お店に通知が届き、受付の表に記録されます。", "返事がまだの問い合わせは、毎朝お店に知らされます。"]
-    ).forEach(function (text) { next.appendChild(el("li", "", text)); });
+    ).forEach(function (text, index) {
+      if (index === 0 && noMail) text = "確認のメールは送れませんでした。受付番号を控えてください。";
+      next.appendChild(el("li", "", text));
+    });
     form.reset();
     form.elements.type.value = type;
     state.date = state.party = state.time = "";
@@ -291,8 +294,8 @@
   function sendDemo(raw) {
     var now = nowInJapan();
     var result = Logic.decide(raw, demoRows, now.today, now.stamp, settings);
-    if (result.status === "invalid" || result.status === "full") {
-      backToInput(result.errors, "入力内容をご確認ください。");
+    if (result.status === "invalid" || result.status === "full" || result.status === "limited") {
+      backToInput(result.errors, result.errors.form || "入力内容をご確認ください。");
       return;
     }
     if (result.status === "duplicate") {
@@ -306,7 +309,7 @@
     $("desk-search").value = "";
     renderShop();
     showOutcome(result);
-    showDone(result.receipt, result.input.type);
+    showDone(result.receipt, result.input.type, result.mailHeld);
     playFlow();
   }
 
@@ -324,7 +327,7 @@
       if (!response.ok) throw new Error("HTTP " + response.status);
       return response.json();
     }).then(function (result) {
-      if (result.ok) { showDone(result.receipt, raw.type); return; }
+      if (result.ok) { showDone(result.receipt, raw.type, result.mailed === false); return; }
       var errors = result.errors || {};
       backToInput(errors, errors.form || errors.time || errors.date || "入力内容をご確認ください。");
     }).catch(function () {
@@ -408,7 +411,7 @@
     subject.appendChild(document.createTextNode("件名: "));
     subject.appendChild(el("strong", "", result.reply.subject));
     subject.hidden = false;
-    $("reply-body").textContent = result.reply.body;
+    $("reply-body").textContent = (result.mailHeld ? "(受付が急に増えているため、このメールは送りません)\n\n" : "") + result.reply.body;
     $("reply-empty").hidden = true;
   }
 
@@ -463,7 +466,7 @@
     }
     var before = demoRows.length;
     var result = Logic.decide(raw, demoRows, now.today, stamp, settings);
-    var verdict = { full: "満席として断る", invalid: "入力の誤りとして断る", duplicate: "二重送信として扱う", spam: "自動投稿として捨てる", accepted: "受け付ける" }[result.status];
+    var verdict = { full: "満席として断る", invalid: "入力の誤りとして断る", duplicate: "二重送信として扱う", spam: "自動投稿として捨てる", limited: "件数の上限をこえたとして断る", accepted: "受け付ける" }[result.status];
     var shown = result.status === "spam" ? "「受け付けました。」とだけ表示する(自動投稿に、手がかりを与えない)"
       : result.status === "duplicate" ? "「同じ内容をすでに受け付けています」"
       : result.errors ? "「" + (result.errors.time || result.errors.date || Object.keys(result.errors).map(function (k) { return result.errors[k]; })[0]) + "」" : "—";

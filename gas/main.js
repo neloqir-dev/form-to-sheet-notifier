@@ -9,7 +9,10 @@
  *   OWNER_EMAIL         … 通知に失敗したときの連絡先(省略時は、このスクリプトの持ち主)
  *   SHOP_NAME           … 自動返信メールに入れる店名
  *   SLOT_CAPACITY       … 同じ日時に受けられる予約の組数(省略時は2)
- *   CLOSED_WEEKDAYS     … 定休日。0=日曜 … 6=土曜 をカンマ区切りで(例: 3 や 1,2)
+ *   CLOSED_WEEKDAYS     … 定休日。0=日曜 … 6=土曜 をカンマ区切りで(例: 3 や 1,2)。
+ *                         定休日がなければ「なし」。設定しないと、水曜が定休日になる
+ *   MAX_PER_EMAIL_PER_HOUR … 同じメールアドレスから、1時間に受け付ける件数(省略時は3)
+ *   MAX_MAILS_PER_HOUR  … 1時間の受付がこの件数になったら、確認メールを止める(省略時は30)
  */
 
 var SHEET_ENTRIES = "受付一覧";
@@ -59,10 +62,27 @@ function doGet() {
 function onFormSubmit(e) {
   var values = e.namedValues || {};
   var pick = function (name) { return values[name] ? values[name][0] : ""; };
-  handleSubmission_({
+  var raw = {
     type: pick("種別"), name: pick("お名前"), email: pick("メール"), phone: pick("電話"),
     date: pick("希望日"), time: pick("希望時間"), party: pick("人数"), message: pick("内容")
-  });
+  };
+  var result = handleSubmission_(raw);
+  if (!result.ok) reportRefused_(raw, result);
+}
+
+/** Googleフォームでは、受け付けられなくてもお客様の画面に理由を出せない。捨てずに、ログに残してお店に知らせる。 */
+function reportRefused_(raw, result) {
+  var errors = result.errors || {};
+  var fields = Object.keys(errors).filter(function (key) { return key !== "form"; });
+  var reason = fields.length ? fields.map(function (key) { return errors[key]; }).join(" / ") : errors.form;
+  var content = [
+    ["種別", raw.type], ["お名前", raw.name], ["メール", raw.email], ["電話", raw.phone],
+    ["希望日", raw.date], ["希望時間", raw.time], ["人数", raw.party], ["内容", raw.message]
+  ].filter(function (pair) { return pair[1]; }).map(function (pair) { return pair[0] + ": " + pair[1]; });
+  writeLog_("受付できず", ["理由: " + reason].concat(content).join("\n"));
+  if (result.status === "limited") return; // 件数の上限は、受付の側で1時間に1回だけ知らせている
+  tellShop_(["【Googleフォームの送信を受け付けられませんでした】", "理由: " + reason].concat(content,
+    ["お客様には伝わっていません。お店からご連絡ください"]).join("\n"));
 }
 
 /**
@@ -81,8 +101,9 @@ function testSubmission() {
         phone: "090-0000-0000", date: day, time: slots[i], party: "2", message: "動作確認の予約です"
       });
       // 定休日なら次の日へ。満席・二重送信なら次の時間へ
-      if (result.status === "accepted" || result.status === "invalid") break;
+      if (result.status !== "full" && result.status !== "duplicate") break;
     }
+    if (result.status === "limited") break; // 1時間の上限。時間をおいてから、もう一度実行する
   }
   Logger.log(JSON.stringify(result));
   return result;
@@ -114,6 +135,12 @@ function handleSubmission_(raw) {
       return { ok: true, status: "duplicate", receipt: "" };
     }
     if (result.status !== "accepted") {
+      lock.releaseLock(); // 知らせている間、ほかの受付を待たせない
+      if (result.status === "limited") {
+        reportOnce_("limited:" + result.input.email, "同じアドレスからの受付が1時間の上限をこえたため、受け付けませんでした: " + result.input.email);
+      } else if (result.status === "full" && result.earlier) {
+        reportOnce_("full:" + result.input.email, result.earlier + " と同じアドレス・同じ日時の予約が、満席のため受け付けられませんでした。予約を直したかったのかもしれません: " + result.input.email);
+      }
       return { ok: false, status: result.status, errors: result.errors };
     }
 
@@ -123,8 +150,12 @@ function handleSubmission_(raw) {
 
     // 記録が済んでから知らせる。通知や返信に失敗しても、受付そのものは取り消さない
     notify_(result.notification);
-    sendAutoReply_(result.input.email, result.reply);
-    return { ok: true, status: "accepted", receipt: result.receipt };
+    var mailed = false;
+    if (result.mailHeld) reportOnce_("mailHeld", "受付が急に増えているため、確認メールを止めています。記録と通知は続けています");
+    else mailed = sendAutoReply_(result.input.email, result.reply);
+    var answer = { ok: true, status: "accepted", receipt: result.receipt };
+    if (!mailed) answer.mailed = false; // 画面で「確認のメールは送れませんでした」と伝える
+    return answer;
   } catch (error) {
     writeLog_("エラー", "受付の途中で失敗しました: " + error);
     alertOwner_("受付の処理に失敗しました", String(error));
@@ -150,12 +181,34 @@ function readRows_(sheet) {
 
 function settings_() {
   var props = PropertiesService.getScriptProperties();
-  var closed = props.getProperty("CLOSED_WEEKDAYS");
   return {
     shopName: props.getProperty("SHOP_NAME"),
     slotCapacity: Number(props.getProperty("SLOT_CAPACITY")) || null,
-    closedWeekdays: closed === null || closed === "" ? null : closed.split(",").map(Number)
+    maxPerEmailPerHour: Number(props.getProperty("MAX_PER_EMAIL_PER_HOUR")) || null,
+    maxMailsPerHour: Number(props.getProperty("MAX_MAILS_PER_HOUR")) || null,
+    closedWeekdays: FormLogic.parseClosedWeekdays(props.getProperty("CLOSED_WEEKDAYS"))
   };
+}
+
+/** 通知先があれば Slack / Discord へ、なければ持ち主へのメールで、お店に知らせる。 */
+function tellShop_(message) {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty("SLACK_WEBHOOK_URL") || props.getProperty("DISCORD_WEBHOOK_URL")) notify_(message);
+  else alertOwner_("お店へのお知らせ", message);
+}
+
+/** 同じことを何度も知らせないよう、1時間に1回だけ、ログに残してお店に知らせる。 */
+function reportOnce_(key, message) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var shortKey = key.slice(0, 200);
+    if (cache.get(shortKey)) return;
+    cache.put(shortKey, "1", 3600);
+  } catch (error) {
+    // 覚えておけないときは、知らせるほうを選ぶ
+  }
+  writeLog_("制限", message);
+  tellShop_("【お知らせ】" + message);
 }
 
 /** SlackとDiscordに送る。失敗したら間隔を広げて3回までやり直し、だめなら記録して持ち主にメールする。 */
@@ -195,8 +248,10 @@ function notify_(message) {
 function sendAutoReply_(email, reply) {
   try {
     MailApp.sendEmail({ to: email, subject: reply.subject, body: reply.body });
+    return true;
   } catch (error) {
     writeLog_("エラー", "自動返信メールを送れませんでした: " + error);
+    return false;
   }
 }
 

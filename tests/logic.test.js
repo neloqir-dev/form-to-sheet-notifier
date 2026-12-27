@@ -275,3 +275,51 @@ test("空きの表: 過ぎた時刻は選べず、すべて過ぎたら受付終
   assert.equal(L.dayStatus([], "2026-11-30", "2026-11-30", undefined, "2026-11-30 23:00").status, "ended");
   assert.equal(L.dayStatus([], "2026-12-01", "2026-11-30", undefined, "2026-11-30 23:00").status, "open");
 });
+
+test("人数・電話・お名前のどれかを直して送り直したら、二重送信にせず、新しい受付にする", () => {
+  for (const change of [{ party: "4" }, { phone: "090-1111-1111" }, { name: "見本 次郎" }]) {
+    const rows = [];
+    accept(reservation(), rows);
+    const again = L.decide(reservation(change), rows, TODAY, NOW);
+    assert.equal(again.status, "accepted", JSON.stringify(change));
+    assert.ok(again.notification.includes("同じ日時の予約があります(R-20261130-001)")); // お店が、前の受付に気づける
+    assert.equal(L.decide(reservation(), rows, TODAY, NOW).status, "duplicate"); // 全部同じなら、今までどおり
+  }
+});
+
+test("記号で始まる入力(+81 など)でも、全部同じなら二重送信として扱う", () => {
+  const raw = reservation({ phone: "+819000000000", message: "=1+1" });
+  const rows = [];
+  accept(raw, rows);
+  assert.equal(L.decide(raw, rows, TODAY, NOW).status, "duplicate");
+  const shown = rows[0].map((value) => value.replace(/^'/, "")); // 表が、先頭の ' を見せない場合
+  assert.equal(L.decide(raw, [shown], TODAY, NOW).status, "duplicate");
+});
+
+test("同じアドレスからの受付は1時間に3件まで。時間がたつか、設定を変えれば受け付ける", () => {
+  const rows = [];
+  for (const n of [1, 2, 3]) accept(inquiry({ message: "質問" + n }), rows);
+  const fourth = inquiry({ message: "質問4" });
+  const limited = L.decide(fourth, rows, TODAY, "2026-11-30 10:59");
+  assert.equal(limited.status, "limited");
+  assert.ok(limited.errors.form);
+  assert.equal(L.decide(fourth, rows, TODAY, "2026-11-30 11:00").status, "accepted");
+  assert.equal(L.decide(fourth, rows, TODAY, NOW, { maxPerEmailPerHour: 4 }).status, "accepted");
+  assert.equal(L.decide(inquiry({ email: "other@example.com" }), rows, TODAY, NOW).status, "accepted");
+});
+
+test("日付と時間は、/ や秒が付いた形でも読み取る", () => {
+  for (const [date, time] of [["2026/12/01", "11:00:00"], ["2026-12-01", "11:00"], ["2026/12/1", "11:00"]]) {
+    const input = L.normalize(reservation({ date, time }));
+    assert.deepEqual([input.date, input.time], ["2026-12-01", "11:00"]);
+  }
+  assert.equal(L.normalize({ time: "9:30:00" }).time, "09:30");
+  assert.ok(errorsOf(reservation({ date: "2026/02/30" })).date);
+});
+
+test("定休日の設定の読み方", () => {
+  assert.equal(L.parseClosedWeekdays(null), null); // 設定なし = 初期値を使う
+  for (const none of ["なし", "none", ""]) assert.deepEqual(L.parseClosedWeekdays(none), []);
+  assert.deepEqual(L.parseClosedWeekdays("1, 2"), [1, 2]);
+  assert.deepEqual(L.parseClosedWeekdays("３、"), [3]);
+});

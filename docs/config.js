@@ -8,5 +8,5 @@ window.FORM_ENDPOINT = "";
 window.FORM_SETTINGS = {
   shopName: "サンプル店",
   slotCapacity: 2,
-  closedWeekdays: [3]
+  closedWeekdays: [3] // 定休日。0=日曜 … 6=土曜。定休日がなければ [] にします
 };
